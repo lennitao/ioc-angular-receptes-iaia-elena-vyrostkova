@@ -1,10 +1,10 @@
-import { Component, DestroyRef, OnInit, inject, output } from '@angular/core';
+import { Component, DestroyRef, Input, OnInit, inject, output } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
-import { debounceTime, distinctUntilChanged, filter } from 'rxjs';
+import { debounceTime, distinctUntilChanged, filter, of, switchMap, take } from 'rxjs';
 import { CategoriaRecepta } from '../../models/recepta.model';
-import { ReceptesService } from '../../services/receptes.service';
 import { CercaGuardada, HistorialCerquesService } from '../../services/historial-cerques.service';
+import { ReceptesService } from '../../services/receptes.service';
 import {
   termeCercaValidValidator,
   termeExistentAsyncValidator,
@@ -50,27 +50,25 @@ export class BarraFiltresComponent implements OnInit {
     }),
   });
 
+  @Input() set cercaInicial(valor: string) {
+    if (this.formulariCerca.controls.cerca.value !== valor) {
+      this.formulariCerca.controls.cerca.patchValue(valor, { emitEvent: false });
+    }
+  }
+
+  @Input() set categoriaInicial(valor: CategoriaRecepta | '') {
+    if (this.formulariCerca.controls.categoria.value !== valor) {
+      this.formulariCerca.controls.categoria.patchValue(valor, { emitEvent: false });
+    }
+  }
+
   get campCerca(): FormControl<string> {
     return this.formulariCerca.controls.cerca;
   }
 
   ngOnInit(): void {
-    // 1. Recuperem l'historial i l'última cerca desats a localStorage
     this.historial = this.historialService.obtenirHistorial();
-    const ultima = this.historialService.obtenirUltimaCerca();
 
-    if (ultima && (ultima.cerca || ultima.categoria)) {
-      this.formulariCerca.patchValue(
-        {
-          cerca: ultima.cerca,
-          categoria: ultima.categoria,
-        },
-        { emitEvent: false },
-      );
-      this.emetreFiltres(ultima.cerca, ultima.categoria, false);
-    }
-
-    // 2. Subscripció reactiva a valueChanges amb debounceTime i distinctUntilChanged
     this.formulariCerca.valueChanges
       .pipe(
         debounceTime(350),
@@ -121,7 +119,7 @@ export class BarraFiltresComponent implements OnInit {
 
   restablirFiltres(): void {
     this.formulariCerca.reset({ cerca: '', categoria: '' }, { emitEvent: false });
-    this.emetreFiltres('', '', true);
+    this.emetreFiltres('', '', false);
   }
 
   netejarHistorial(): void {
@@ -134,13 +132,25 @@ export class BarraFiltresComponent implements OnInit {
     categoria: CategoriaRecepta | '',
     desarHistorial: boolean,
   ): void {
-    if (desarHistorial) {
-      this.historial = this.historialService.desarCerca(cerca, categoria);
-    }
-
     this.filtresCanviats.emit({
       cerca: cerca.trim(),
       categoria,
+    });
+
+    if (!desarHistorial) return;
+
+    const estatObservable =
+      this.campCerca.status === 'PENDING'
+        ? this.campCerca.statusChanges.pipe(
+            filter((estat) => estat !== 'PENDING'),
+            take(1),
+          )
+        : of(this.campCerca.status);
+
+    estatObservable.pipe(switchMap(() => of(this.campCerca.valid))).subscribe((esValid) => {
+      if (esValid) {
+        this.historial = this.historialService.desarCerca(cerca, categoria);
+      }
     });
   }
 }

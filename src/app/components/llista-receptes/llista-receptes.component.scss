@@ -1,12 +1,13 @@
-.llista-receptes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 22px;
-  margin-top: 24px;
+.viewport-receptes {
+  height: 580px;
+  width: 100%;
+  border: 1px solid #e7e2d5;
+  border-radius: 14px;
+  background: #fbf9f3;
+  padding: 12px;
+  box-sizing: border-box;
 }
 
-@media (max-width: 600px) {
-  .llista-receptes {
-    grid-template-columns: 1fr;
-  }
+.item-virtual {
+  padding-bottom: 16px;
 }

@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
   BehaviorSubject,
@@ -48,7 +48,6 @@ export class ReceptesService {
     this.iniciarFluxCerca();
   }
 
-  // Escolta els canvis de cerca i cancel·la peticions anteriors amb switchMap
   private iniciarFluxCerca(): void {
     this.criterisSubject
       .pipe(
@@ -82,17 +81,12 @@ export class ReceptesService {
       });
   }
 
-  /** Petició HTTP GET amb adaptador i filtratge */
+  /** Petició HTTP GET amb adaptador i filtratge normalitzat */
   obtenirReceptesApi(criteris: CriterisCercaReceptes): Observable<Recepta[]> {
-    let params = new HttpParams();
-    if (criteris.categoria) {
-      params = params.set('categoria', criteris.categoria);
-    }
-
-    return this.http.get<ReceptaApiResponse[]>(this.apiUrl, { params }).pipe(
-      // Petit retard de 300ms per fer visible i comprovable l'estat de càrrega
-      delay(300),
+    return this.http.get<ReceptaApiResponse[]>(this.apiUrl).pipe(
+      delay(250),
       map((respostaApi) => adaptarReceptesApi(respostaApi)),
+      map((receptes) => this.filtrarPerCategoria(receptes, criteris.categoria)),
       map((receptes) => this.filtrarPerText(receptes, criteris.terme)),
       catchError((error: HttpErrorResponse) =>
         throwError(
@@ -107,7 +101,25 @@ export class ReceptesService {
     );
   }
 
-  /** Actualitza els criteris de cerca i dispara el flux amb switchMap */
+  /** Obté el detall d'una recepta concreta pel seu identificador */
+  obtenirReceptaPerId(id: string): Observable<Recepta> {
+    return this.http.get<ReceptaApiResponse>(`${this.apiUrl}/${encodeURIComponent(id)}`).pipe(
+      map((respostaApi) => adaptarReceptaApi(respostaApi)),
+      catchError((error: HttpErrorResponse) =>
+        throwError(
+          () =>
+            new Error(
+              error.status === 404
+                ? `No s'ha trobat cap recepta amb l'identificador "${id}".`
+                : error.status === 0
+                  ? 'No s’ha pogut connectar amb el servidor de receptes.'
+                  : `Error del servidor (${error.status}) en carregar el detall.`,
+            ),
+        ),
+      ),
+    );
+  }
+
   cercar(criteris: CriterisCercaReceptes): void {
     this.criterisSubject.next({
       terme: criteris.terme.trim(),
@@ -115,12 +127,10 @@ export class ReceptesService {
     });
   }
 
-  /** Repeteix l'última consulta realitzada */
   reintentarUltimaConsulta(): void {
     this.criterisSubject.next({ ...this.criterisSubject.value });
   }
 
-  /** Petició HTTP POST per crear una recepta nova i refrescar el llistat */
   crearRecepta(nova: NovaRecepta): Observable<Recepta> {
     this.estatSubject.next({
       ...this.estatSubject.value,
@@ -147,13 +157,10 @@ export class ReceptesService {
         });
         return throwError(() => new Error(missatge));
       }),
-      finalize(() => {
-        // L'estat final queda actualitzat pel tap (reintentar) o pel catchError
-      }),
+      finalize(() => {}),
     );
   }
 
-  /** Mètode auxiliar per al validador asíncron (l'Exercici 4) */
   comprovarExistenciaTerme(terme: string): Observable<boolean> {
     const net = terme.trim().toLocaleLowerCase('ca');
     if (!net) return of(true);
@@ -163,6 +170,13 @@ export class ReceptesService {
       map((receptes) => this.filtrarPerText(receptes, net).length > 0),
       catchError(() => of(true)),
     );
+  }
+
+  private filtrarPerCategoria(receptes: Recepta[], categoria: string): Recepta[] {
+    const catNeta = categoria.trim().toLocaleLowerCase('ca');
+    if (!catNeta) return receptes;
+
+    return receptes.filter((r) => r.categoria.toLocaleLowerCase('ca') === catNeta);
   }
 
   private filtrarPerText(receptes: Recepta[], terme: string): Recepta[] {
